@@ -1,6 +1,9 @@
 using System;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
+using System.IO;
 using System.Linq;
+using System.Net.Http;
 using FreneticUtilities.FreneticExtensions;
 using Newtonsoft.Json.Linq;
 using SwarmUI.Builtin_ComfyUIBackend;
@@ -13,8 +16,8 @@ namespace KandinskyImageSR;
 /// <summary>
 /// Standalone SwarmUI extension that integrates Kandinsky ImageSR 2.0 (1-step, prompt-free x1/x2/x4 super-resolution
 /// with creativity control) into SwarmUI's left sidebar and ComfyUI workflow pipeline.
-/// Supports both the Official ComfyUI pack (kandinskylab/kandinsky-image-sr) and the Native ComfyUI pack
-/// (NidAll/ComfyUI-Kandinsky-ImageSR2) with automatic node detection and dynamic model discovery via ComfyUI's /object_info.
+/// Supports both the Native ComfyUI pack (NidAll/ComfyUI-Kandinsky-ImageSR2, with on-demand model auto-download)
+/// and the Official ComfyUI pack (kandinskylab/kandinsky-image-sr).
 /// </summary>
 public class KandinskyImageSRExtension : Extension
 {
@@ -23,6 +26,33 @@ public class KandinskyImageSRExtension : Extension
 
     private const string DefaultOfficialModel = "kandinskylab/Kandinsky-ImageSR-2.0";
     private const string FlashOfficialModel = "kandinskylab/Kandinsky-ImageSR-2.0-Flash";
+
+    private sealed record DownloadableModel(string FileName, string Url, string Label, long ExpectedBytes);
+
+    private static readonly DownloadableModel[] NativeDownloadableModels =
+    [
+        new(
+            "kandinsky-imagesr-2.0-int8-convrot.safetensors",
+            "https://huggingface.co/NidAll/Kandinsky-ImageSR-2.0-ComfyUI/resolve/main/kandinsky-imagesr-2.0-int8-convrot.safetensors",
+            "INT8 ConvRot (~4.0 GB, Recommended, 6-12+ GB VRAM)",
+            4032334688L
+        ),
+        new(
+            "kandinsky-imagesr-2.0-w4a8.safetensors",
+            "https://huggingface.co/NidAll/Kandinsky-ImageSR-2.0-ComfyUI/resolve/main/kandinsky-imagesr-2.0-w4a8.safetensors",
+            "W4A8 (~2.3 GB, Low-VRAM 4-8 GB)",
+            2312083112L
+        ),
+        new(
+            "kandinsky-imagesr-2.0-bf16.safetensors",
+            "https://huggingface.co/NidAll/Kandinsky-ImageSR-2.0-ComfyUI/resolve/main/kandinsky-imagesr-2.0-bf16.safetensors",
+            "BF16 (~8.0 GB, Full Precision, 12-24+ GB VRAM)",
+            7959813424L
+        ),
+    ];
+
+    private static readonly HttpClient DownloadClient = CreateDownloadClient();
+    private static readonly ConcurrentDictionary<string, object> DownloadLocks = new(StringComparer.OrdinalIgnoreCase);
 
     private static readonly object DataLock = new();
     private static bool HasOfficialPack = false;
@@ -34,7 +64,7 @@ public class KandinskyImageSRExtension : Extension
     /// <summary>Left-sidebar parameter group for Kandinsky ImageSR 2.0.</summary>
     public static T2IParamGroup GroupKandinskySR;
 
-    /// <summary>Model selector (auto-populated from ComfyUI diffusion_models and Official Hugging Face presets).</summary>
+    /// <summary>Model selector (auto-populated from ComfyUI diffusion_models, downloadable Native presets, and Official HF presets).</summary>
     public static T2IRegisteredParam<string> KandinskySRModel;
 
     /// <summary>Spatial upscale factor: x1 (refine), x2, or x4.</summary>
@@ -73,12 +103,19 @@ public class KandinskyImageSRExtension : Extension
     /// <summary>Optional custom local path or Hugging Face ID override for the Official pack.</summary>
     public static T2IRegisteredParam<string> KandinskySRCustomPath;
 
+    private static HttpClient CreateDownloadClient()
+    {
+        HttpClient client = new() { Timeout = TimeSpan.FromHours(2) };
+        client.DefaultRequestHeaders.UserAgent.ParseAdd("SwarmUI-KandinskyImageSR/1.1");
+        return client;
+    }
+
     /// <inheritdoc/>
     public override void OnPreInit()
     {
-        Version = "1.0.0";
+        Version = "1.1.0";
         ExtensionAuthor = "Community";
-        Description = "Integrates Kandinsky ImageSR 2.0 (1-step prompt-free x1/x2/x4 super-resolution with creativity control) into SwarmUI's sidebar and generation pipeline.";
+        Description = "Integrates Kandinsky ImageSR 2.0 (1-step prompt-free x1/x2/x4 super-resolution with creativity control and on-demand model download) into SwarmUI.";
         License = "MIT";
         Tags = ["parameters", "nodes", "upscaling"];
         Logs.Info("KandinskyImageSR extension loading...");
@@ -101,13 +138,13 @@ public class KandinskyImageSRExtension : Extension
             Open: false,
             OrderPriority: -2.4,
             Description: "Kandinsky ImageSR 2.0: 1-step, prompt-free x1/x2/x4 super-resolution with calibrated creativity control (0-8).\n" +
-                         "Works with either NidAll/ComfyUI-Kandinsky-ImageSR2 (Native) or kandinskylab/kandinsky-image-sr (Official)."
+                         "Works with either NidAll/ComfyUI-Kandinsky-ImageSR2 (Native, with auto-download) or kandinskylab/kandinsky-image-sr (Official)."
         );
 
         KandinskySRModel = T2IParamTypes.Register<string>(new(
             "Kandinsky SR Model",
             "Which Kandinsky ImageSR 2.0 checkpoint or preset to use.\n" +
-            "Auto-populated from ComfyUI's models/diffusion_models (including extra_model_paths.yaml) and Official presets.",
+            "Shows local checkpoints in models/diffusion_models, downloadable Native variants (downloaded automatically on first run), and Official presets.",
             "auto",
             GetValues: _ => GetModelDropdownValues(),
             FeatureFlag: FeatureKandinsky,
@@ -381,18 +418,225 @@ public class KandinskyImageSRExtension : Extension
         return lower.Contains("kandinsky") || lower.Contains("imagesr") || lower.Contains("image_sr") || lower.Contains("image-sr");
     }
 
+    /// <summary>Resolves the user's diffusion_models directory using SwarmUI's configured ModelRoot and SDModelFolder.</summary>
+    private static string ResolveDiffusionModelsDir()
+    {
+        List<string> roots = [.. Program.ServerSettings.Paths.ActualModelRoots];
+        if (roots.Count == 0)
+        {
+            roots.Add(Utilities.CombinePathWithAbsolute(Environment.CurrentDirectory, "Models"));
+        }
+
+        int downloadIdx = Program.ServerSettings.Paths.DownloadToRootID;
+        if (downloadIdx < 0 || downloadIdx >= roots.Count)
+        {
+            downloadIdx = 0;
+        }
+
+        List<string> orderedRoots = [roots[downloadIdx], .. roots.Where((_, i) => i != downloadIdx)];
+        string[] sdFolders = (Program.ServerSettings.Paths.SDModelFolder ?? "")
+            .Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+
+        // 1. Prefer an existing diffusion_models folder explicitly configured in SDModelFolder.
+        foreach (string root in orderedRoots)
+        {
+            foreach (string sub in sdFolders)
+            {
+                string candidate = Utilities.CombinePathWithAbsolute(root, sub);
+                string leaf = Path.GetFileName(candidate.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar));
+                if (leaf.Equals("diffusion_models", StringComparison.OrdinalIgnoreCase) && Directory.Exists(candidate))
+                {
+                    return candidate;
+                }
+            }
+        }
+
+        // 2. Otherwise check if <ModelRoot>/diffusion_models already exists under any configured ModelRoot.
+        foreach (string root in orderedRoots)
+        {
+            string candidate = Path.Combine(root, "diffusion_models");
+            if (Directory.Exists(candidate))
+            {
+                return candidate;
+            }
+        }
+
+        // 3. Fallback: create <DownloadToRoot>/diffusion_models.
+        string fallback = Path.Combine(roots[downloadIdx], "diffusion_models");
+        Directory.CreateDirectory(fallback);
+        return fallback;
+    }
+
+    /// <summary>Finds Kandinsky .safetensors files already present in the resolved diffusion_models folder.</summary>
+    private static List<string> ScanLocalKandinskyFilesOnDisk()
+    {
+        List<string> found = [];
+        try
+        {
+            string dir = ResolveDiffusionModelsDir();
+            if (!Directory.Exists(dir))
+            {
+                return found;
+            }
+            foreach (string fullPath in Directory.EnumerateFiles(dir, "*.safetensors", SearchOption.AllDirectories))
+            {
+                string rel = Path.GetRelativePath(dir, fullPath);
+                if (LooksLikeKandinskyFile(rel))
+                {
+                    found.Add(rel);
+                }
+            }
+        }
+        catch (Exception ex)
+        {
+            Logs.Debug($"KandinskyImageSR: Disk scan of diffusion_models failed: {ex.Message}");
+        }
+        return found;
+    }
+
+    /// <summary>Downloads a Native Kandinsky ImageSR 2.0 checkpoint into diffusion_models atomically via a .part file.</summary>
+    private static string EnsureNativeModelDownloaded(DownloadableModel model)
+    {
+        string targetDir = ResolveDiffusionModelsDir();
+        string targetPath = Path.Combine(targetDir, model.FileName);
+        string partPath = targetPath + ".part";
+
+        object fileLock = DownloadLocks.GetOrAdd(model.FileName, _ => new object());
+        lock (fileLock)
+        {
+            if (File.Exists(targetPath) && new FileInfo(targetPath).Length > 0)
+            {
+                RegisterDownloadedModel(model.FileName);
+                return model.FileName;
+            }
+
+            Directory.CreateDirectory(targetDir);
+            Logs.Info($"KandinskyImageSR: Downloading {model.FileName} (~{model.ExpectedBytes / 1_000_000_000.0:F2} GB) to {targetPath}...");
+
+            try
+            {
+                using HttpRequestMessage request = new(HttpMethod.Get, model.Url);
+                using HttpResponseMessage response = DownloadClient.Send(request, HttpCompletionOption.ResponseHeadersRead);
+                if (!response.IsSuccessStatusCode)
+                {
+                    throw new SwarmReadableErrorException($"Failed to download {model.FileName} (HTTP {(int)response.StatusCode} {response.ReasonPhrase}). URL: {model.Url}");
+                }
+
+                long totalBytes = response.Content.Headers.ContentLength ?? model.ExpectedBytes;
+                long downloadedBytes = 0;
+                int nextLogPercent = 10;
+
+                using (Stream remoteStream = response.Content.ReadAsStream())
+                using (FileStream localStream = new(partPath, FileMode.Create, FileAccess.Write, FileShare.None, 1024 * 1024))
+                {
+                    byte[] buffer = new byte[1024 * 1024];
+                    int read;
+                    while ((read = remoteStream.Read(buffer, 0, buffer.Length)) > 0)
+                    {
+                        localStream.Write(buffer, 0, read);
+                        downloadedBytes += read;
+                        if (totalBytes > 0)
+                        {
+                            int pct = (int)((downloadedBytes * 100L) / totalBytes);
+                            if (pct >= nextLogPercent)
+                            {
+                                Logs.Info($"KandinskyImageSR: Downloading {model.FileName}... {pct}% ({downloadedBytes / (1024 * 1024)} / {totalBytes / (1024 * 1024)} MiB)");
+                                while (nextLogPercent <= pct)
+                                {
+                                    nextLogPercent += 10;
+                                }
+                            }
+                        }
+                    }
+                    localStream.Flush();
+                }
+
+                if (downloadedBytes <= 0 || (response.Content.Headers.ContentLength.HasValue && downloadedBytes != response.Content.Headers.ContentLength.Value))
+                {
+                    throw new IOException($"Incomplete download for {model.FileName}: got {downloadedBytes} bytes, expected {response.Content.Headers.ContentLength?.ToString() ?? "unknown"}.");
+                }
+
+                File.Move(partPath, targetPath, overwrite: true);
+                Logs.Info($"KandinskyImageSR: Finished downloading {model.FileName} ({downloadedBytes / (1024 * 1024)} MiB) to {targetPath}.");
+                RegisterDownloadedModel(model.FileName);
+                return model.FileName;
+            }
+            catch (Exception ex)
+            {
+                try
+                {
+                    if (File.Exists(partPath))
+                    {
+                        File.Delete(partPath);
+                    }
+                }
+                catch
+                {
+                    // Ignore cleanup errors on partial file.
+                }
+                if (ex is SwarmReadableErrorException)
+                {
+                    throw;
+                }
+                throw new SwarmReadableErrorException($"Failed to download Kandinsky ImageSR model '{model.FileName}': {ex.Message}. You can also download it manually from {model.Url} into {targetDir}.");
+            }
+        }
+    }
+
+    private static void RegisterDownloadedModel(string fileName)
+    {
+        lock (DataLock)
+        {
+            if (!NativeDiffusionModels.Any(m => m.Equals(fileName, StringComparison.OrdinalIgnoreCase)))
+            {
+                NativeDiffusionModels.Add(fileName);
+            }
+            if (!AllDiffusionModels.Any(m => m.Equals(fileName, StringComparison.OrdinalIgnoreCase)))
+            {
+                AllDiffusionModels.Add(fileName);
+            }
+        }
+    }
+
     private static List<string> GetModelDropdownValues()
     {
         List<string> values = ["auto///Auto (Recommended)"];
+        List<string> diskModels = ScanLocalKandinskyFilesOnDisk();
+        HashSet<string> installedBaseNames = new(StringComparer.OrdinalIgnoreCase);
+        HashSet<string> seenNative = new(StringComparer.OrdinalIgnoreCase);
+
         lock (DataLock)
         {
-            if (HasNativePack)
+            if (HasNativePack || diskModels.Count > 0)
             {
-                List<string> matched = [.. NativeDiffusionModels.Where(LooksLikeKandinskyFile)];
-                List<string> source = matched.Count > 0 ? matched : NativeDiffusionModels;
-                foreach (string file in source)
+                List<string> localKandinsky = [.. NativeDiffusionModels.Where(LooksLikeKandinskyFile)];
+                foreach (string diskFile in diskModels)
                 {
-                    values.Add($"native:{file}///[Native] {file}");
+                    if (!localKandinsky.Any(m => Path.GetFileName(m).Equals(Path.GetFileName(diskFile), StringComparison.OrdinalIgnoreCase)))
+                    {
+                        localKandinsky.Add(diskFile);
+                    }
+                }
+
+                foreach (string file in localKandinsky)
+                {
+                    if (seenNative.Add(file))
+                    {
+                        installedBaseNames.Add(Path.GetFileName(file));
+                        values.Add($"native:{file}///[Native] {file}");
+                    }
+                }
+
+                // Offer managed on-demand downloads for any verified Native preset not yet on disk.
+                if (HasNativePack)
+                {
+                    foreach (DownloadableModel preset in NativeDownloadableModels)
+                    {
+                        if (!installedBaseNames.Contains(preset.FileName))
+                        {
+                            values.Add($"dl:{preset.FileName}///[Download] {preset.Label}");
+                        }
+                    }
                 }
             }
 
@@ -465,7 +709,6 @@ public class KandinskyImageSRExtension : Extension
             }
             if (stage == "after_gen" && hasVideoModel)
             {
-                // Avoid running image-only upscaler mid-pipeline if user didn't explicitly pick before_video.
                 Logs.Debug("KandinskyImageSR: Skipping priority-6 pass because a Video Model is active and stage is 'after_gen' (use 'before_video' to upscale the seed image before I2V).");
                 return;
             }
@@ -508,11 +751,43 @@ public class KandinskyImageSRExtension : Extension
         {
             hasOfficial = HasOfficialPack;
             hasNative = HasNativePack;
-            defaultNativeModel = NativeDiffusionModels.FirstOrDefault(LooksLikeKandinskyFile)
-                                 ?? NativeDiffusionModels.FirstOrDefault();
+            defaultNativeModel = NativeDiffusionModels.FirstOrDefault(LooksLikeKandinskyFile);
+        }
+        if (string.IsNullOrWhiteSpace(defaultNativeModel))
+        {
+            defaultNativeModel = ScanLocalKandinskyFilesOnDisk().FirstOrDefault();
         }
 
         bool useNative = ResolvePack(packChoice, modelKey, hasNative, hasOfficial);
+
+        // Resolve and (if requested) download the Native checkpoint BEFORE mutating workflow nodes.
+        string nativeModelFile = null;
+        if (useNative)
+        {
+            if (modelKey.StartsWith("dl:", StringComparison.Ordinal))
+            {
+                string requestedFile = modelKey["dl:".Length..];
+                DownloadableModel preset = NativeDownloadableModels.FirstOrDefault(m => m.FileName.Equals(requestedFile, StringComparison.OrdinalIgnoreCase));
+                if (preset is null)
+                {
+                    throw new SwarmReadableErrorException($"Unknown Kandinsky ImageSR downloadable preset: '{requestedFile}'.");
+                }
+                nativeModelFile = EnsureNativeModelDownloaded(preset);
+            }
+            else if (modelKey.StartsWith("native:", StringComparison.Ordinal))
+            {
+                nativeModelFile = modelKey["native:".Length..];
+            }
+            else
+            {
+                nativeModelFile = defaultNativeModel;
+            }
+
+            if (string.IsNullOrWhiteSpace(nativeModelFile))
+            {
+                throw new SwarmReadableErrorException("No Kandinsky ImageSR 2.0 checkpoint was found in diffusion_models. Please select one of the '[Download]' options in 'Kandinsky SR Model' (recommended: INT8 ConvRot ~4.0 GB) to download it automatically, or place a .safetensors checkpoint in your models/diffusion_models folder.");
+            }
+        }
 
         g.SaveOptionalIntermediate();
         WGNodeData media = g.CurrentMedia.AsRawImage(g.CurrentVae);
@@ -553,15 +828,6 @@ public class KandinskyImageSRExtension : Extension
         string upscaleNode;
         if (useNative)
         {
-            string nativeModelFile = modelKey.StartsWith("native:", StringComparison.Ordinal)
-                ? modelKey["native:".Length..]
-                : defaultNativeModel;
-
-            if (string.IsNullOrWhiteSpace(nativeModelFile))
-            {
-                throw new SwarmUserErrorException("Kandinsky ImageSR (Native) requires a Kandinsky-ImageSR-2.0 .safetensors checkpoint in ComfyUI/models/diffusion_models/.");
-            }
-
             string vaeName = g.UserInput.Get(KandinskySRVae, "ae.safetensors").Before("///");
             double overlap = Math.Clamp(g.UserInput.Get(KandinskySRTileOverlap, 0.25), 0.0, 0.75);
             int tileBatchSize = Math.Clamp(g.UserInput.Get(KandinskySRTileBatchSize, 1), 1, 8);
@@ -676,7 +942,7 @@ public class KandinskyImageSRExtension : Extension
         }
 
         // Auto-Detect: respect explicit model prefix first, then prefer Native if both are installed.
-        if (modelKey.StartsWith("native:", StringComparison.Ordinal) && hasNative)
+        if ((modelKey.StartsWith("native:", StringComparison.Ordinal) || modelKey.StartsWith("dl:", StringComparison.Ordinal)) && hasNative)
         {
             return true;
         }
