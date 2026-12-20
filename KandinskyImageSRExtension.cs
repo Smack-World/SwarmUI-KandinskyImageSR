@@ -100,15 +100,13 @@ public class KandinskyImageSRExtension : Extension
             Toggles: true,
             Open: false,
             OrderPriority: -2.4,
-            Description: "Kandinsky ImageSR 2.0: 1-step, prompt-free x1/x2/x4 super-resolution with calibrated creativity control (0-8).
-" +
+            Description: "Kandinsky ImageSR 2.0: 1-step, prompt-free x1/x2/x4 super-resolution with calibrated creativity control (0-8).\n" +
                          "Works with either NidAll/ComfyUI-Kandinsky-ImageSR2 (Native) or kandinskylab/kandinsky-image-sr (Official)."
         );
 
         KandinskySRModel = T2IParamTypes.Register<string>(new(
             "Kandinsky SR Model",
-            "Which Kandinsky ImageSR 2.0 checkpoint or preset to use.
-" +
+            "Which Kandinsky ImageSR 2.0 checkpoint or preset to use.\n" +
             "Auto-populated from ComfyUI's models/diffusion_models (including extra_model_paths.yaml) and Official presets.",
             "auto",
             GetValues: _ => GetModelDropdownValues(),
@@ -121,10 +119,8 @@ public class KandinskyImageSRExtension : Extension
 
         KandinskySRScale = T2IParamTypes.Register<string>(new(
             "Kandinsky SR Scale",
-            "Target spatial upscale factor.
-" +
-            "'1x (Refine)' enhances fine detail at the original resolution.
-" +
+            "Target spatial upscale factor.\n" +
+            "'1x (Refine)' enhances fine detail at the original resolution.\n" +
             "'2x' and '4x' perform 1-step generative super-resolution.",
             "x2",
             GetValues: _ => ["x1///1x (Refine)", "x2///2x", "x4///4x"],
@@ -136,8 +132,7 @@ public class KandinskyImageSRExtension : Extension
 
         KandinskySRCreativity = T2IParamTypes.Register<int>(new(
             "Kandinsky SR Creativity",
-            "Calibrated detail / creativity level (0 to 8).
-" +
+            "Calibrated detail / creativity level (0 to 8).\n" +
             "0 stays closest to the source image, 4 is the model default balance, 8 invents the most detail.",
             "4",
             Min: 0,
@@ -152,12 +147,9 @@ public class KandinskyImageSRExtension : Extension
 
         KandinskySRApplyStage = T2IParamTypes.Register<string>(new(
             "Kandinsky SR Apply Stage",
-            "Controls when Kandinsky ImageSR runs in the generation pipeline:
-" +
-            "'After Generation & Face Refine' (default): runs after VAEDecode and Segmentation/FaceRefine, before Save.
-" +
-            "'After Everything (Final Pass)': runs at the very end (even after SeedVR if both are enabled).
-" +
+            "Controls when Kandinsky ImageSR runs in the generation pipeline:\n" +
+            "'After Generation & Face Refine' (default): runs after VAEDecode and Segmentation/FaceRefine, before Save.\n" +
+            "'After Everything (Final Pass)': runs at the very end (even after SeedVR if both are enabled).\n" +
             "'Before Video (T2I -> I2V)': upscales the generated image before passing it to the video model.",
             "after_gen",
             GetValues: _ =>
@@ -174,8 +166,7 @@ public class KandinskyImageSRExtension : Extension
 
         KandinskySRNodePack = T2IParamTypes.Register<string>(new(
             "Kandinsky SR Node Pack",
-            "Which ComfyUI custom node pack to emit.
-" +
+            "Which ComfyUI custom node pack to emit.\n" +
             "'Auto-Detect' picks based on the selected model or installed nodes (prefers Native if both are installed).",
             "auto",
             GetValues: _ =>
@@ -205,8 +196,7 @@ public class KandinskyImageSRExtension : Extension
 
         KandinskySRTransformerWeights = T2IParamTypes.Register<string>(new(
             "Kandinsky SR Transformer Weights",
-            "Optional quantized transformer file (.gguf or INT8/W4A8 ConvRot .safetensors in models/diffusion_models) for the Official pack.
-" +
+            "Optional quantized transformer file (.gguf or INT8/W4A8 ConvRot .safetensors in models/diffusion_models) for the Official pack.\n" +
             "Leave as 'None' to use BF16 weights from the selected model.",
             "None",
             IgnoreIf: "None",
@@ -220,8 +210,7 @@ public class KandinskyImageSRExtension : Extension
 
         KandinskySRPreDownscale = T2IParamTypes.Register<double>(new(
             "Kandinsky SR Pre-Downscale",
-            "Optional downscale applied immediately before Kandinsky ImageSR.
-" +
+            "Optional downscale applied immediately before Kandinsky ImageSR.\n" +
             "1.0 disables pre-downscale. Example: 0.75 with x2 produces an effective 1.5x output; 0.5 with x4 produces 2x.",
             "1",
             IgnoreIf: "1",
