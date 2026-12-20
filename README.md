@@ -10,7 +10,7 @@ A standalone C# extension for **SwarmUI** that integrates **Kandinsky ImageSR 2.
 
 ## Features
 
-- **Zero SwarmUI core edits:** Drop into `<SWARMUI_FOLDER>/src/Extensions/KandinskyImageSR/` and SwarmUI compiles it automatically on launch.
+- **Zero SwarmUI core edits:** Drop into `<SWARMUI_DIR>/src/Extensions/KandinskyImageSR/` and SwarmUI compiles it automatically on launch.
 - **1-step, prompt-free super-resolution:** Supports `1x (Refine)`, `2x`, and `4x` scaling with calibrated **Creativity (`0–8`)** (`0` = most faithful, `4` = model default balance, `8` = maximum micro-detail).
 - **Apply Stage control:** Choose when Kandinsky runs in your workflow:
   - `After Generation & Face Refine (Default)` — right after VAEDecode and Segmentation/FaceRefine, before Save.
@@ -21,7 +21,7 @@ A standalone C# extension for **SwarmUI** that integrates **Kandinsky ImageSR 2.
   - `W4A8` (~2.3 GB) — Low-VRAM GPUs (4–8 GB VRAM)
   - `BF16` (~8.0 GB) — Full-precision reference (12–24+ GB VRAM)
   - Source repository: [NidAll/Kandinsky-ImageSR-2.0-ComfyUI](https://huggingface.co/NidAll/Kandinsky-ImageSR-2.0-ComfyUI)
-- **Offline & local-first:** Any Kandinsky `.safetensors` already in your `<MODELS_FOLDER>/diffusion_models/` (including shared libraries via `extra_model_paths.yaml`) is detected automatically and prioritized over `[Download]` entries. Download URLs can also be customized cleanly in `KandinskyImageSRExtension.cs` (lines 32–52).
+- **Offline & local-first:** Any Kandinsky `.safetensors` already in your `<MODELS_DIR>/diffusion_models/` (including shared libraries via `extra_model_paths.yaml`) is detected automatically and prioritized over `[Download]` entries. Download URLs can also be customized cleanly in `KandinskyImageSRExtension.cs` (lines 32–52).
 - **Dual ComfyUI pack support:** Auto-detects either:
   - **Native (Recommended, zero extra pip deps):** [NidAll/ComfyUI-Kandinsky-ImageSR2](https://github.com/NidAll/ComfyUI-Kandinsky-ImageSR2)
   - **Official:** [kandinskylab/kandinsky-image-sr](https://github.com/kandinskylab/kandinsky-image-sr) (`kandinsky-imagesr` on Comfy Registry)
@@ -31,51 +31,63 @@ A standalone C# extension for **SwarmUI** that integrates **Kandinsky ImageSR 2.
 
 ## Installation (English)
 
-### 1. Install the ComfyUI Custom Node (choose ONE pack)
+> **Standard SwarmUI (built-in ComfyUI backend) — 3 steps.**
 
-**Option A — Native pack (Recommended, zero extra dependencies):**
-- For SwarmUI's built-in portable ComfyUI backend:
-  ```bash
-  git clone https://github.com/NidAll/ComfyUI-Kandinsky-ImageSR2 "<SWARMUI_FOLDER>/dlbackend/comfy/ComfyUI/custom_nodes/ComfyUI-Kandinsky-ImageSR2"
-  ```
-- Or for an external ComfyUI installation:
-  ```bash
-  git clone https://github.com/NidAll/ComfyUI-Kandinsky-ImageSR2 "<COMFYUI_FOLDER>/custom_nodes/ComfyUI-Kandinsky-ImageSR2"
-  ```
+### 1. Install This SwarmUI Extension
 
-**Option B — Official pack (`kandinskylab/kandinsky-image-sr`):**
-Install **Kandinsky ImageSR 2.0** (`kandinsky-imagesr`) via ComfyUI Manager or clone into `custom_nodes/kandinsky-imagesr`.
-
-> **Important:** Do **not** install `PedroMarinhoDev/ComfyUI-KandinskySR` alongside `kandinskylab/kandinsky-image-sr` in the same ComfyUI instance — both register `node_id="KandinskyImageSRUpscale"` with different input schemas.
-
-### 2. Install This SwarmUI Extension
-
-Clone directly into SwarmUI's extensions directory:
+Use the SwarmUI **Server → Extensions** tab, or clone directly:
 ```bash
-git clone https://github.com/Smack-World/SwarmUI-KandinskyImageSR.git "<SWARMUI_FOLDER>/src/Extensions/KandinskyImageSR"
+git clone https://github.com/Smack-World/SwarmUI-KandinskyImageSR.git "<SWARMUI_DIR>/src/Extensions/KandinskyImageSR"
 ```
-Or download `KandinskyImageSR-SwarmUI-Extension.zip` from [Releases](https://github.com/Smack-World/SwarmUI-KandinskyImageSR/releases) and extract the `KandinskyImageSR` folder into `<SWARMUI_FOLDER>/src/Extensions/`.
+Or download `KandinskyImageSR-SwarmUI-Extension.zip` from [Releases](https://github.com/Smack-World/SwarmUI-KandinskyImageSR/releases) and extract the `KandinskyImageSR` folder into `<SWARMUI_DIR>/src/Extensions/`.
 
-### 3. Rebuild & Restart SwarmUI
+### 2. Install the ComfyUI Node
 
-If updating an existing SwarmUI installation, create an empty marker file so SwarmUI triggers a C# rebuild on startup:
-```text
-<SWARMUI_FOLDER>/src/bin/must_rebuild
+**1-click (Recommended):** inside `<SWARMUI_DIR>/src/Extensions/KandinskyImageSR` run:
+- Windows: double-click `install_comfy_node.bat`
+- Linux/macOS: `./install_comfy_node.sh`
+
+The script finds your SwarmUI folder automatically, clones (or updates with `git pull`) [NidAll/ComfyUI-Kandinsky-ImageSR2](https://github.com/NidAll/ComfyUI-Kandinsky-ImageSR2) into the built-in backend's `custom_nodes`, and if `Data/Backends.fds` lists an external ComfyUI it offers to install there too. It only uses plain `git` (needs [Git](https://git-scm.com/) installed), no admin rights.
+
+**Manual (console):**
+```bash
+cd "<SWARMUI_DIR>/dlbackend/comfy/ComfyUI/custom_nodes"
+git clone https://github.com/NidAll/ComfyUI-Kandinsky-ImageSR2.git
 ```
-Then launch SwarmUI with `launch-windows.bat` (or `./launch-linux.sh`).
+`NidAll/ComfyUI-Kandinsky-ImageSR2` needs **no extra `pip install`** on an up-to-date SwarmUI built-in ComfyUI (SwarmUI updates its built-in backend itself).
+
+*Using an external ComfyUI (`<COMFYUI_DIR>`)? Install the node there as usual (ComfyUI Manager or `git clone` into `<COMFYUI_DIR>/custom_nodes`).*
+
+*Alternative Official pack:* `kandinskylab/kandinsky-image-sr` (`kandinsky-imagesr`). **Do not** install `PedroMarinhoDev/ComfyUI-KandinskySR` alongside it — both register `node_id="KandinskyImageSRUpscale"`.
+
+### 3. Restart SwarmUI
+
+Click **Server → Restart**. If updating an existing install and the C# code does not rebuild, create an empty marker file `<SWARMUI_DIR>/src/bin/must_rebuild` and start SwarmUI again.
 
 ### 4. Ensure FLUX.1 VAE Is Available (Native Pack)
 
-Place the standard 16-channel FLUX.1 VAE (`ae.safetensors`) into:
-```text
-<MODELS_FOLDER>/vae/ae.safetensors
-```
+Place the standard 16-channel FLUX.1 VAE (`ae.safetensors`) into `<MODELS_DIR>/vae/ae.safetensors`.
 
 ### 5. Use in SwarmUI
 
-1. Open SwarmUI → enable the **Kandinsky ImageSR** toggle in the left sidebar.
-2. In **Kandinsky SR Model**, select one of the `[Download]` presets (or pick your already-downloaded local checkpoint from `<MODELS_FOLDER>/diffusion_models/`).
-3. Choose **Scale** (`1x`, `2x`, or `4x`), **Creativity** (`0–8`, default `4`), and **Apply Stage**, then click **Generate**!
+1. Enable the **Kandinsky ImageSR** toggle in the left sidebar.
+2. In **Kandinsky SR Model**, keep **Auto**, pick a `[Download]` preset, or pick your local checkpoint.
+3. Choose **Scale** (`1x`, `2x`, `4x`), **Creativity** (`0–8`, default `4`) and **Apply Stage**, then click **Generate**!
+
+> **Already have the model?** If `kandinsky*.safetensors` is already in `<MODELS_DIR>/diffusion_models/` (even in a subfolder such as `kandinsky-sr/`), **Auto** mode detects and uses it automatically — no re-download.
+
+### If Kandinsky ImageSR does not appear in the sidebar
+
+- The sidebar group only appears when the **active** ComfyUI backend has the node installed.
+- Check **Server → Backends** to see which ComfyUI is actually enabled: built-in `<SWARMUI_DIR>/dlbackend/comfy/ComfyUI` or external `<COMFYUI_DIR>`. Install `ComfyUI-Kandinsky-ImageSR2` into **that** backend's `custom_nodes` (for external ComfyUI: ComfyUI Manager or `git clone`).
+- Always click **Server → Restart** after installing the node.
+- Check **Server → Logs**: `KandinskyImageSR detected ComfyUI packs` means it works; a warning `...neither 'NidAll/ComfyUI-Kandinsky-ImageSR2' nor 'kandinskylab/kandinsky-image-sr' was found...` means the node is missing in the active backend.
+- *Rare fallback* (only if the built-in ComfyUI auto-update was disabled and logs mention an outdated `comfy-kitchen`, or if you chose the Official pack):
+  ```bash
+  "<SWARMUI_DIR>/dlbackend/comfy/python_embeded/python.exe" -m pip install -U comfy-kitchen
+  # Official pack only:
+  "<SWARMUI_DIR>/dlbackend/comfy/python_embeded/python.exe" -m pip install -r "<SWARMUI_DIR>/dlbackend/comfy/ComfyUI/custom_nodes/kandinsky-imagesr/requirements.txt"
+  ```
 
 ---
 
@@ -113,32 +125,45 @@ Place the standard 16-channel FLUX.1 VAE (`ae.safetensors`) into:
 
 ### Пошаговая установка
 
-1. **Установите ComfyUI-ноду (выберите ОДИН пак):**
-   - **Native (рекомендуется, без лишних зависимостей)** — во встроенный портативный ComfyUI внутри SwarmUI:
-     ```bash
-     git clone https://github.com/NidAll/ComfyUI-Kandinsky-ImageSR2 "<ПАПКА_SWARMUI>/dlbackend/comfy/ComfyUI/custom_nodes/ComfyUI-Kandinsky-ImageSR2"
-     ```
-     *(Либо в ваш внешний ComfyUI: `<ПАПКА_COMFYUI>/custom_nodes/ComfyUI-Kandinsky-ImageSR2`.)*
-   - *Важно:* не ставьте одновременно `PedroMarinhoDev/ComfyUI-KandinskySR` и `kandinskylab/kandinsky-image-sr` — у них совпадает внутренний `node_id` (`KandinskyImageSRUpscale`).
+> **Стандартный SwarmUI (встроенный ComfyUI-бэкенд) — 3 шага.**
 
-2. **Установите расширение в SwarmUI:**
+1. **Установите расширение в SwarmUI** — через вкладку **Server → Extensions** или командой:
    ```bash
    git clone https://github.com/Smack-World/SwarmUI-KandinskyImageSR.git "<ПАПКА_SWARMUI>/src/Extensions/KandinskyImageSR"
    ```
-   Либо скачайте `KandinskyImageSR-SwarmUI-Extension.zip` из раздела [Releases](https://github.com/Smack-World/SwarmUI-KandinskyImageSR/releases) и распакуйте папку `KandinskyImageSR` в `<ПАПКА_SWARMUI>/src/Extensions/`.
+   Либо скачайте `KandinskyImageSR-SwarmUI-Extension.zip` из [Releases](https://github.com/Smack-World/SwarmUI-KandinskyImageSR/releases) и распакуйте папку `KandinskyImageSR` в `<ПАПКА_SWARMUI>/src/Extensions/`.
 
-3. **Пересоберите и перезапустите SwarmUI:**
-   Если обновляете существующую установку, создайте пустой файл-маркер:
-   ```text
-   <ПАПКА_SWARMUI>/src/bin/must_rebuild
-   ```
-   Затем запустите `launch-windows.bat` (или `./launch-linux.sh`) — SwarmUI сам пересоберёт проект.
+2. **Установите ComfyUI-ноду:**
+   - **В 1 клик (рекомендуется):** в папке `<ПАПКА_SWARMUI>/src/Extensions/KandinskyImageSR` запустите `install_comfy_node.bat` (Windows, двойной клик) или `./install_comfy_node.sh` (Linux/macOS). Скрипт сам найдёт папку SwarmUI, склонирует (или обновит через `git pull`) [NidAll/ComfyUI-Kandinsky-ImageSR2](https://github.com/NidAll/ComfyUI-Kandinsky-ImageSR2) во встроенный бэкенд, а если в `Data/Backends.fds` прописан внешний ComfyUI — предложит поставить и туда. Использует только обычный `git` (нужен установленный [Git](https://git-scm.com/)), без прав администратора.
+   - **Вручную (консоль):**
+     ```bash
+     cd "<ПАПКА_SWARMUI>/dlbackend/comfy/ComfyUI/custom_nodes"
+     git clone https://github.com/NidAll/ComfyUI-Kandinsky-ImageSR2.git
+     ```
+     Для `NidAll/ComfyUI-Kandinsky-ImageSR2` **не нужен дополнительный `pip install`** — SwarmUI сам обновляет встроенный ComfyUI.
+   - *Внешний ComfyUI (`<ПАПКА_COMFYUI>`)?* Ставьте ноду туда как обычно (ComfyUI Manager или `git clone` в `<ПАПКА_COMFYUI>/custom_nodes`).
+   - *Важно:* не ставьте одновременно `PedroMarinhoDev/ComfyUI-KandinskySR` и официальный `kandinskylab/kandinsky-image-sr` — у них совпадает `node_id` (`KandinskyImageSRUpscale`).
 
-4. **Проверьте наличие FLUX.1 VAE (для Native-пака):**
-   Убедитесь, что стандартный 16-канальный FLUX.1 VAE `ae.safetensors` лежит в `<ПАПКА_МОДЕЛЕЙ>/vae/`.
+3. **Перезапустите SwarmUI:** **Server → Restart**. Если при обновлении C#-код не пересобрался, создайте пустой файл `<ПАПКА_SWARMUI>/src/bin/must_rebuild` и запустите SwarmUI снова.
 
-5. **Запуск:**
-   Включите переключатель **Kandinsky ImageSR** в левой панели SwarmUI, выберите один из `[Download]`-пресетов (или уже скачанный локальный `.safetensors` из `<ПАПКА_МОДЕЛЕЙ>/diffusion_models/`), задайте масштаб (`1x / 2x / 4x`) и креативность (`0–8`), и нажмите **Generate**!
+4. **FLUX.1 VAE (для Native-пака):** положите 16-канальный `ae.safetensors` в `<ПАПКА_МОДЕЛЕЙ>/vae/`.
+
+5. **Запуск:** включите **Kandinsky ImageSR** в левой панели, в **Kandinsky SR Model** оставьте **Auto**, выберите `[Download]`-пресет или свой локальный файл, задайте масштаб (`1x / 2x / 4x`) и креативность (`0–8`), нажмите **Generate**!
+
+> **Модель уже скачана?** Если `kandinsky*.safetensors` уже лежит в `<ПАПКА_МОДЕЛЕЙ>/diffusion_models/` (даже в подпапке, например `kandinsky-sr/`), режим **Auto** сам найдёт и использует его — без повторной загрузки.
+
+### Если Kandinsky ImageSR не появился в сайдбаре
+
+- Блок появляется только если нода стоит в **активном** ComfyUI-бэкенде.
+- Откройте **Server → Backends** и посмотрите, какой ComfyUI реально включён: встроенный `<ПАПКА_SWARMUI>/dlbackend/comfy/ComfyUI` или внешний `<ПАПКА_COMFYUI>`. Ставьте `ComfyUI-Kandinsky-ImageSR2` в `custom_nodes` **именно этого** бэкенда (для внешнего — через ComfyUI Manager или `git clone`).
+- После установки ноды обязательно **Server → Restart**.
+- Проверьте **Server → Logs**: строка `KandinskyImageSR detected ComfyUI packs` — всё работает; предупреждение `...neither 'NidAll/ComfyUI-Kandinsky-ImageSR2' nor 'kandinskylab/kandinsky-image-sr' was found...` — ноды нет в активном бэкенде.
+- *Редкий случай* (только если автообновление встроенного ComfyUI было отключено и в логах жалоба на старый `comfy-kitchen`, либо вы выбрали официальный пак):
+  ```bash
+  "<ПАПКА_SWARMUI>/dlbackend/comfy/python_embeded/python.exe" -m pip install -U comfy-kitchen
+  # только для официального пака:
+  "<ПАПКА_SWARMUI>/dlbackend/comfy/python_embeded/python.exe" -m pip install -r "<ПАПКА_SWARMUI>/dlbackend/comfy/ComfyUI/custom_nodes/kandinsky-imagesr/requirements.txt"
+  ```
 
 ---
 

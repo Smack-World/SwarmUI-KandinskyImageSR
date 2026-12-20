@@ -106,14 +106,14 @@ public class KandinskyImageSRExtension : Extension
     private static HttpClient CreateDownloadClient()
     {
         HttpClient client = new() { Timeout = TimeSpan.FromHours(2) };
-        client.DefaultRequestHeaders.UserAgent.ParseAdd("SwarmUI-KandinskyImageSR/1.1");
+        client.DefaultRequestHeaders.UserAgent.ParseAdd("SwarmUI-KandinskyImageSR/1.1.2");
         return client;
     }
 
     /// <inheritdoc/>
     public override void OnPreInit()
     {
-        Version = "1.1.1";
+        Version = "1.1.2";
         ExtensionAuthor = "Community";
         Description = "Integrates Kandinsky ImageSR 2.0 (1-step prompt-free x1/x2/x4 super-resolution with creativity control and on-demand model download) into SwarmUI.";
         License = "MIT";
@@ -348,6 +348,9 @@ public class KandinskyImageSRExtension : Extension
         ComfyUIBackendExtension.RawObjectInfoParsers.Remove(ParseRawObjectInfo);
     }
 
+    /// <summary>Set once the "no Kandinsky pack found" warning has been logged, to avoid log spam on repeated object_info polls.</summary>
+    private static volatile bool MissingPackWarned = false;
+
     /// <summary>Parses ComfyUI's /object_info to detect installed Kandinsky packs and populate model/VAE dropdowns.</summary>
     private static void ParseRawObjectInfo(JObject rawObjectInfo)
     {
@@ -382,6 +385,15 @@ public class KandinskyImageSRExtension : Extension
         if (official || native)
         {
             Logs.Info($"KandinskyImageSR detected ComfyUI packs: Official={official}, Native={native}, DiffusionModels={allDiffModels.Count}, VAEs={vaes.Count}");
+            MissingPackWarned = false;
+        }
+        else if (!MissingPackWarned)
+        {
+            MissingPackWarned = true;
+            Logs.Warning("KandinskyImageSR extension is loaded, but neither 'NidAll/ComfyUI-Kandinsky-ImageSR2' nor 'kandinskylab/kandinsky-image-sr' was found in the active ComfyUI backend, so the 'Kandinsky ImageSR' sidebar group is hidden. "
+                + "Fix: run 'install_comfy_node.bat' (Windows) or 'install_comfy_node.sh' (Linux/macOS) inside 'src/Extensions/KandinskyImageSR', "
+                + "or manually 'git clone https://github.com/NidAll/ComfyUI-Kandinsky-ImageSR2' into the custom_nodes folder of your ACTIVE ComfyUI backend "
+                + "(standard SwarmUI: 'dlbackend/comfy/ComfyUI/custom_nodes'), then click Server -> Restart.");
         }
     }
 
