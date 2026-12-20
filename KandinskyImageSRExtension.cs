@@ -113,7 +113,7 @@ public class KandinskyImageSRExtension : Extension
     /// <inheritdoc/>
     public override void OnPreInit()
     {
-        Version = "1.1.0";
+        Version = "1.1.1";
         ExtensionAuthor = "Community";
         Description = "Integrates Kandinsky ImageSR 2.0 (1-step prompt-free x1/x2/x4 super-resolution with creativity control and on-demand model download) into SwarmUI.";
         License = "MIT";
@@ -634,7 +634,7 @@ public class KandinskyImageSRExtension : Extension
                     {
                         if (!installedBaseNames.Contains(preset.FileName))
                         {
-                            values.Add($"dl:{preset.FileName}///[Download] {preset.Label}");
+                            values.Add($"native:{preset.FileName}///[Download] {preset.Label}");
                         }
                     }
                 }
@@ -776,7 +776,30 @@ public class KandinskyImageSRExtension : Extension
             }
             else if (modelKey.StartsWith("native:", StringComparison.Ordinal))
             {
-                nativeModelFile = modelKey["native:".Length..];
+                string requestedFile = modelKey["native:".Length..];
+                bool existsInComfy;
+                lock (DataLock)
+                {
+                    existsInComfy = NativeDiffusionModels.Any(m => m.Equals(requestedFile, StringComparison.OrdinalIgnoreCase));
+                }
+                string candidatePath = Path.Combine(ResolveDiffusionModelsDir(), requestedFile);
+                bool existsOnDisk = File.Exists(candidatePath) && new FileInfo(candidatePath).Length > 0;
+                if (!existsInComfy && !existsOnDisk)
+                {
+                    DownloadableModel preset = NativeDownloadableModels.FirstOrDefault(m => m.FileName.Equals(requestedFile, StringComparison.OrdinalIgnoreCase));
+                    if (preset is not null)
+                    {
+                        nativeModelFile = EnsureNativeModelDownloaded(preset);
+                    }
+                    else
+                    {
+                        nativeModelFile = requestedFile;
+                    }
+                }
+                else
+                {
+                    nativeModelFile = requestedFile;
+                }
             }
             else
             {
